@@ -34,6 +34,12 @@
         </NavigationView.MenuItems>
 
         <NavigationView.FooterMenuItems>
+            <!-- Sends the Outlook feed and reads the server now; shown once events live on the server. -->
+            <NavigationViewItem x:Name="SyncNowNavItem" Tag="SyncNow" SelectsOnInvoked="False" Visibility="Collapsed">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE72C;"/>
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
             <!-- Opens its own window; the calendar stays the selected page. -->
             <NavigationViewItem x:Name="SyncStatusNavItem" Tag="SyncStatus" SelectsOnInvoked="False">
                 <NavigationViewItem.Icon>
@@ -42,6 +48,24 @@
             </NavigationViewItem>
         </NavigationView.FooterMenuItems>
 
-        <Frame x:Name="ContentFrame" NavigationFailed="OnNavigationFailed"/>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Lost server sign-in: stays open (not closable) until the user signs in again. -->
+            <InfoBar x:Name="SignInInfoBar" Grid.Row="0" Severity="Error" IsClosable="False" IsOpen="False">
+                <InfoBar.ActionButton>
+                    <Button x:Name="SignInInfoBarButton" Click="OnSignInInfoBarClick" Style="{ThemeResource AccentButtonStyle}"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
+
+            <!-- Result of "Sync now" and of a failed sign-in. -->
+            <InfoBar x:Name="SyncInfoBar" Grid.Row="1" IsClosable="True" IsOpen="False"/>
+
+            <Frame x:Name="ContentFrame" Grid.Row="2" NavigationFailed="OnNavigationFailed"/>
+        </Grid>
     </NavigationView>
 </Window>

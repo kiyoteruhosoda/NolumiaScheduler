@@ -72,6 +72,26 @@ public class SignInWordingTests
         Assert.IsFalse(error.Message.Any(c => c > 0x3000), error.Message);
     }
 
+    private static readonly string[] AlertKeys =
+    [
+        "SignInExpiredBannerTitle", "SignInExpiredBannerMessage", "SignInExpiredSignInButton",
+        "SignInExpiredToastTitle", "SignInExpiredToastBody", "SignInExpiredToastLater",
+        "MainWindowTitleSignInNeeded", "TrayTooltipSignInNeeded", "TraySignIn",
+        "SyncNowLabel", "SyncNowRunning", "SyncNowDone", "SyncNowFailed",
+    ];
+
+    [TestMethod]
+    [DataRow("AppResources.resx")]
+    [DataRow("AppResources.ja.resx")]
+    public void LostSignInAndSyncNowWording_IsInBothLanguages(string file)
+    {
+        var keys = ResourceKeys(file);
+
+        var missing = AlertKeys.Where(k => !keys.Contains(k)).ToList();
+
+        Assert.AreEqual(0, missing.Count, $"Missing in {file}: {string.Join(", ", missing)}");
+    }
+
     private static HashSet<string> ResourceKeys(string file)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

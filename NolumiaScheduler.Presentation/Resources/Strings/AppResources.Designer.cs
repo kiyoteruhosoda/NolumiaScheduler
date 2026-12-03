@@ -268,6 +268,21 @@ public static class AppResources
     public static string SyncProblemOutlookFileNotSentYet => Get(nameof(SyncProblemOutlookFileNotSentYet));
     public static string SyncProblemOutlookSendFailed => Get(nameof(SyncProblemOutlookSendFailed));
     public static string SyncProblemServerReadFailed => Get(nameof(SyncProblemServerReadFailed));
+
+    // Lost server sign-in (main window banner, tray, toast) and "Sync now"
+    public static string SignInExpiredBannerTitle => Get(nameof(SignInExpiredBannerTitle));
+    public static string SignInExpiredBannerMessage => Get(nameof(SignInExpiredBannerMessage));
+    public static string SignInExpiredSignInButton => Get(nameof(SignInExpiredSignInButton));
+    public static string SignInExpiredToastTitle => Get(nameof(SignInExpiredToastTitle));
+    public static string SignInExpiredToastBody => Get(nameof(SignInExpiredToastBody));
+    public static string SignInExpiredToastLater => Get(nameof(SignInExpiredToastLater));
+    public static string MainWindowTitleSignInNeeded => Get(nameof(MainWindowTitleSignInNeeded));
+    public static string TrayTooltipSignInNeeded => Get(nameof(TrayTooltipSignInNeeded));
+    public static string TraySignIn => Get(nameof(TraySignIn));
+    public static string SyncNowLabel => Get(nameof(SyncNowLabel));
+    public static string SyncNowRunning => Get(nameof(SyncNowRunning));
+    public static string SyncNowDone => Get(nameof(SyncNowDone));
+    public static string SyncNowFailed => Get(nameof(SyncNowFailed));
     public static string SyncProblemServerNeverRead => Get(nameof(SyncProblemServerNeverRead));
     public static string SyncProblemServerCopyOld => Get(nameof(SyncProblemServerCopyOld));
     public static string SyncProblemOutlookNotInCopy => Get(nameof(SyncProblemOutlookNotInCopy));

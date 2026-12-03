@@ -95,6 +95,8 @@ public partial class App : Microsoft.UI.Xaml.Application
             MainWindow.AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico"));
             MainWindow.Activate();
             Services.GetRequiredService<IAlarmService>().Start();
+            // Before the first server read, so a sign-in refused by that read already raises the toast.
+            StartSignInAlert();
             StartServerRefresh();
             StartExternalCalendarSync();
             StartAppUpdates();
@@ -102,6 +104,9 @@ public partial class App : Microsoft.UI.Xaml.Application
             _trayIcon = new TrayIconManager(MainWindow, "Nolumia Scheduler");
             _trayIcon.ShowRequested += OnTrayShowRequested;
             _trayIcon.ExitRequested += OnTrayExitRequested;
+            _trayIcon.SyncNowRequested += OnTraySyncNowRequested;
+            _trayIcon.SignInRequested += OnTraySignInRequested;
+            ApplySignInStateToTray();
 
             // The app is resident in the notification area from launch, not only while minimized:
             // the alarm service keeps running with the window open, so the icon is what tells the
@@ -166,6 +171,48 @@ public partial class App : Microsoft.UI.Xaml.Application
         {
             AppLog.Current.Error(AppLogCategories.Lifecycle, "Could not start checking for updates.", ex);
         }
+    }
+
+    /// <summary>
+    /// Watches the server sign-in so that losing it shows in the main window, the tray and a toast
+    /// instead of only in Settings. Best effort: the app must still run if it fails.
+    /// </summary>
+    private void StartSignInAlert()
+    {
+        try
+        {
+            var alert = Services.GetRequiredService<SignInAlertHost>();
+            alert.Changed += (_, _) => ApplySignInStateToTray();
+            alert.Start();
+            if (MainWindow is MainWindow mw) mw.StartSignInAlert(alert);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Current.Error(AppLogCategories.Lifecycle, "Could not start watching the server sign-in.", ex);
+        }
+    }
+
+    private void ApplySignInStateToTray()
+    {
+        if (_trayIcon is null) return;
+        var alert = Services.GetService<SignInAlertHost>();
+        if (alert is null) return;
+        _trayIcon.SignInNeeded = alert.NeedsSignIn;
+        _trayIcon.SyncNowAvailable = Services.GetRequiredService<SyncNowService>().IsAvailable;
+        _trayIcon.SetTooltip(alert.NeedsSignIn
+            ? string.Format(AppResources.FormatCulture, AppResources.TrayTooltipSignInNeeded, "Nolumia Scheduler")
+            : "Nolumia Scheduler");
+    }
+
+    private void OnTraySyncNowRequested()
+    {
+        if (MainWindow is MainWindow mw) _ = mw.SyncNowAsync();
+    }
+
+    private void OnTraySignInRequested()
+    {
+        OnTrayShowRequested();
+        if (MainWindow is MainWindow mw) _ = mw.SignInAsync();
     }
 
     private static void StartServerRefresh()
@@ -322,8 +369,14 @@ public partial class App : Microsoft.UI.Xaml.Application
     private void OnAppNotificationInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
     {
         // NotificationInvoked arrives on a background thread; hop to the UI thread and
-        // restore the window the same way the tray "Show" action does.
-        MainWindow?.DispatcherQueue.TryEnqueue(OnTrayShowRequested);
+        // restore the window the same way the tray "Show" action does. The sign-in expired
+        // toast (and its button) also starts signing in.
+        var signIn = args.Argument == SignInAlertHost.SignInArgument;
+        MainWindow?.DispatcherQueue.TryEnqueue(() =>
+        {
+            OnTrayShowRequested();
+            if (signIn && MainWindow is MainWindow mw) _ = mw.SignInAsync();
+        });
     }
 
     private void OnTrayExitRequested()
@@ -340,6 +393,7 @@ public partial class App : Microsoft.UI.Xaml.Application
         Services.GetRequiredService<IAlarmService>().Stop();
         Services.GetRequiredService<ExternalCalendarSyncHost>().Dispose();
         Services.GetService<ServerRefreshHost>()?.Dispose();
+        Services.GetRequiredService<SignInAlertHost>().Dispose();
 
         // A downloaded version is installed once this process has gone (task #937, ADR-0009).
         var updates = Services.GetRequiredService<AppUpdateHost>();
@@ -408,6 +462,11 @@ public partial class App : Microsoft.UI.Xaml.Application
         services.AddSingleton(externalCalendar);
         services.AddSingleton(new OutlookFeedSender(server.Api, StorageContext.DefaultDataDirectory, externalCalendar.FilePath));
         services.AddSingleton<ExternalCalendarSyncHost>();
+
+        // "Sync now" and the loud notice of a lost server sign-in (main window, tray, toast)
+        services.AddSingleton(sp => new SyncNowService(
+            sp.GetRequiredService<ExternalCalendarSyncHost>(), sp.GetService<ServerRefreshHost>()));
+        services.AddSingleton<SignInAlertHost>();
 
         // Theme (no UI yet; preference persisted in settings.json and applied at launch)
         services.AddSingleton<ThemeService>();
