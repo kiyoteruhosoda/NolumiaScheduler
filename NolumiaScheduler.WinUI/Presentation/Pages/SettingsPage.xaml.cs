@@ -312,21 +312,15 @@ public sealed partial class SettingsPage : Page
 
     private async void OnSignInClick(object sender, RoutedEventArgs e)
     {
-        var server = App.Services.GetRequiredService<ServerConnection>();
+        // Same path as the lost-sign-in banner and the tray, so the banner closes and a sync follows.
         SignInButton.IsEnabled = false;
         ServerResultText.Text = AppResources.SettingsSigningIn;
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-            await server.SignIn.SignInAsync(
-                uri => Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true }),
-                timeout.Token,
-                SignInTexts.Page());
-            ServerResultText.Text = "";
-        }
-        catch (Exception ex)
-        {
-            ServerResultText.Text = string.Format(AppResources.FormatCulture, AppResources.SettingsServerError, SignInTexts.Describe(ex));
+            var error = await App.Services.GetRequiredService<SignInAlertHost>().SignInAsync();
+            ServerResultText.Text = error is null
+                ? ""
+                : string.Format(AppResources.FormatCulture, AppResources.SettingsServerError, error);
         }
         finally
         {

@@ -23,6 +23,7 @@ internal partial class TrayIconManager : IDisposable
     private const int NIF_TIP = 0x00000004;
     private const int NIF_MESSAGE = 0x00000001;
     private const int NIM_ADD = 0x00000000;
+    private const int NIM_MODIFY = 0x00000001;
     private const int NIM_DELETE = 0x00000002;
 
     private const int TPM_RIGHTBUTTON = 0x0002;
@@ -30,6 +31,7 @@ internal partial class TrayIconManager : IDisposable
     private const int TPM_RETURNCMD = 0x0100;
 
     private const int MF_STRING = 0x00000000;
+    private const int MF_SEPARATOR = 0x00000800;
 
     private nint _hWnd;
     private NOTIFYICONDATA _nid;
@@ -42,11 +44,21 @@ internal partial class TrayIconManager : IDisposable
 
     private const int ID_SHOW = 1000;
     private const int ID_EXIT = 1001;
+    private const int ID_SYNC_NOW = 1002;
+    private const int ID_SIGN_IN = 1003;
 
     public event Action? ShowRequested;
     public event Action? ExitRequested;
+    public event Action? SyncNowRequested;
+    public event Action? SignInRequested;
 
-    private readonly string _tooltip;
+    private string _tooltip;
+
+    /// <summary>Puts "Sign in" at the top of the menu (the server sign-in was lost).</summary>
+    public bool SignInNeeded { get; set; }
+
+    /// <summary>Offers "Sync now" in the menu (this PC's events live on the server).</summary>
+    public bool SyncNowAvailable { get; set; }
 
     public TrayIconManager(Window window, string tooltip)
     {
@@ -65,6 +77,21 @@ internal partial class TrayIconManager : IDisposable
     {
         if (!_added)
             AddTrayIcon(_tooltip);
+    }
+
+    /// <summary>Changes the hover text, e.g. to say the server sign-in was lost. Kept across a re-add.</summary>
+    public void SetTooltip(string tooltip)
+    {
+        _tooltip = tooltip;
+        if (!_added) return;
+        _nid.szTip = tooltip.Length > 127 ? tooltip[..127] : tooltip;
+        _nid.uFlags = NIF_TIP;
+        if (!Shell_NotifyIcon(NIM_MODIFY, ref _nid))
+        {
+            AppLog.Current.Warning(
+                AppLogCategories.Tray,
+                $"Shell_NotifyIcon(NIM_MODIFY) failed (error {Marshal.GetLastPInvokeError()}); the tray tooltip was not updated.");
+        }
     }
 
     private void CreateMessageWindow()
@@ -161,7 +188,14 @@ internal partial class TrayIconManager : IDisposable
     private void ShowContextMenu()
     {
         var hMenu = CreatePopupMenu();
+        if (SignInNeeded)
+        {
+            AppendMenu(hMenu, MF_STRING, ID_SIGN_IN, AppResources.TraySignIn);
+            AppendMenu(hMenu, MF_SEPARATOR, 0, "");
+        }
         AppendMenu(hMenu, MF_STRING, ID_SHOW, AppResources.TrayShow);
+        if (SyncNowAvailable)
+            AppendMenu(hMenu, MF_STRING, ID_SYNC_NOW, AppResources.SyncNowLabel);
         AppendMenu(hMenu, MF_STRING, ID_EXIT, AppResources.TrayExit);
 
         GetCursorPos(out var pt);
@@ -171,6 +205,8 @@ internal partial class TrayIconManager : IDisposable
 
         if (cmd == ID_SHOW) ShowRequested?.Invoke();
         else if (cmd == ID_EXIT) ExitRequested?.Invoke();
+        else if (cmd == ID_SYNC_NOW) SyncNowRequested?.Invoke();
+        else if (cmd == ID_SIGN_IN) SignInRequested?.Invoke();
     }
 
     public void Dispose()

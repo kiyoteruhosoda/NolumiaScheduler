@@ -785,4 +785,43 @@
   <data name="SignInFailureServiceReplyUnreadable" xml:space="preserve">
     <value>ログインの仕組みの応答が読めませんでした。もう一度試してください。</value>
   </data>
+  <data name="SignInExpiredBannerTitle" xml:space="preserve">
+    <value>Scheduler サーバーにログインしていません</value>
+  </data>
+  <data name="SignInExpiredBannerMessage" xml:space="preserve">
+    <value>ログインし直すまで、予定の読み込み・保存と Outlook の予定の送信が止まっています。カレンダーは最後に読んだ内容のままです。</value>
+  </data>
+  <data name="SignInExpiredSignInButton" xml:space="preserve">
+    <value>ログインする</value>
+  </data>
+  <data name="SignInExpiredToastTitle" xml:space="preserve">
+    <value>NolumiaScheduler のログインが切れました</value>
+  </data>
+  <data name="SignInExpiredToastBody" xml:space="preserve">
+    <value>ログインし直すまで、予定はサーバーと同期されません。</value>
+  </data>
+  <data name="SignInExpiredToastLater" xml:space="preserve">
+    <value>あとで</value>
+  </data>
+  <data name="MainWindowTitleSignInNeeded" xml:space="preserve">
+    <value>{0}（ログインしていません）</value>
+  </data>
+  <data name="TrayTooltipSignInNeeded" xml:space="preserve">
+    <value>{0}：ログインが切れていて同期していません</value>
+  </data>
+  <data name="TraySignIn" xml:space="preserve">
+    <value>ログインする</value>
+  </data>
+  <data name="SyncNowLabel" xml:space="preserve">
+    <value>今すぐ同期</value>
+  </data>
+  <data name="SyncNowRunning" xml:space="preserve">
+    <value>同期しています…</value>
+  </data>
+  <data name="SyncNowDone" xml:space="preserve">
+    <value>{0} に同期しました。</value>
+  </data>
+  <data name="SyncNowFailed" xml:space="preserve">
+    <value>同期できませんでした。サーバーにつながらないか、断られました。詳しくは「連携の状況」を見てください。</value>
+  </data>
 </root>

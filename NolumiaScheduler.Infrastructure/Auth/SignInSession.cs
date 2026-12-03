@@ -40,6 +40,13 @@ public sealed class SignInSession : IAccessTokenSource, IDisposable
     public event EventHandler? Changed;
 
     /// <summary>
+    /// The sign-in service refused the stored refresh token (revoked or expired), so the session was dropped.
+    /// Raised after <see cref="Changed"/>, on the thread that asked for a token, and not for <see cref="SignOut"/>
+    /// called by the user: the app uses it to tell the user loudly that nothing syncs until they sign in again.
+    /// </summary>
+    public event EventHandler? Expired;
+
+    /// <summary>
     /// Signs in. Opens the sign-in page in a browser and receives the result at the redirect URI (127.0.0.1).
     /// </summary>
     /// <param name="openBrowser">Opens the sign-in page in the default browser.</param>
@@ -157,6 +164,7 @@ public sealed class SignInSession : IAccessTokenSource, IDisposable
             {
                 // Revoked or expired. Ask the user to sign in again.
                 SignOut();
+                Expired?.Invoke(this, EventArgs.Empty);
                 return null;
             }
             catch (TokenEndpointException exception)

@@ -17,7 +17,7 @@ public sealed class ServerRefreshHost(ServerCalendarStore store, SyncActivity ac
     private readonly ServerCalendarStore _store = store;
     private readonly SyncActivity _activity = activity;
     private DispatcherQueueTimer? _timer;
-    private bool _running;
+    private Task<bool>? _current;
 
     public void Start()
     {
@@ -31,10 +31,23 @@ public sealed class ServerRefreshHost(ServerCalendarStore store, SyncActivity ac
     /// <summary>Reads now (after an Outlook send, or the sync status window's button). Call on the UI thread.</summary>
     public void RefreshNow(string reason) => _ = RefreshAsync(reason);
 
-    private async Task RefreshAsync(string reason)
+    /// <summary>
+    /// Reads now and says whether it worked (the "Sync now" command). If a read is already running, waits
+    /// for that one instead of starting another. Call on the UI thread.
+    /// </summary>
+    public Task<bool> RefreshNowAsync(string reason) => RefreshAsync(reason);
+
+    // Runs on the UI thread only, so checking and setting _current needs no lock. A finished task is
+    // never reused: RunAsync may complete synchronously, before the assignment below.
+    private Task<bool> RefreshAsync(string reason)
     {
-        if (_running) return;
-        _running = true;
+        if (_current is { IsCompleted: false } running) return running;
+        _current = RunAsync(reason);
+        return _current;
+    }
+
+    private async Task<bool> RunAsync(string reason)
+    {
         try
         {
             var failuresBefore = _activity.ServerReadFailures;
@@ -46,18 +59,17 @@ public sealed class ServerRefreshHost(ServerCalendarStore store, SyncActivity ac
                 AppLog.Current.Info(AppLogCategories.Server,
                     $"Read the Scheduler server again ({reason}) after {failuresBefore} failed read(s) in a row since {Utc(failingSince)}.");
             }
+            return true;
         }
         catch (ServerException ex)
         {
             Failed(reason, ex, error: false);
+            return false;
         }
         catch (Exception ex)
         {
             Failed(reason, ex, error: true);
-        }
-        finally
-        {
-            _running = false;
+            return false;
         }
     }
 

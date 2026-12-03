@@ -784,4 +784,43 @@ Log file: {3}</value>
   <data name="SignInFailureServiceReplyUnreadable" xml:space="preserve">
     <value>The sign-in service answer could not be read. Try again.</value>
   </data>
+  <data name="SignInExpiredBannerTitle" xml:space="preserve">
+    <value>Not signed in to the Scheduler server</value>
+  </data>
+  <data name="SignInExpiredBannerMessage" xml:space="preserve">
+    <value>Events are not read or saved, and Outlook events are not sent, until you sign in again. The calendar shows the last copy it read.</value>
+  </data>
+  <data name="SignInExpiredSignInButton" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="SignInExpiredToastTitle" xml:space="preserve">
+    <value>NolumiaScheduler: your sign-in has expired</value>
+  </data>
+  <data name="SignInExpiredToastBody" xml:space="preserve">
+    <value>Events are not synced with the server until you sign in again.</value>
+  </data>
+  <data name="SignInExpiredToastLater" xml:space="preserve">
+    <value>Later</value>
+  </data>
+  <data name="MainWindowTitleSignInNeeded" xml:space="preserve">
+    <value>{0} (not signed in)</value>
+  </data>
+  <data name="TrayTooltipSignInNeeded" xml:space="preserve">
+    <value>{0}: not signed in, nothing syncs</value>
+  </data>
+  <data name="TraySignIn" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="SyncNowLabel" xml:space="preserve">
+    <value>Sync now</value>
+  </data>
+  <data name="SyncNowRunning" xml:space="preserve">
+    <value>Syncing…</value>
+  </data>
+  <data name="SyncNowDone" xml:space="preserve">
+    <value>Synced at {0}.</value>
+  </data>
+  <data name="SyncNowFailed" xml:space="preserve">
+    <value>Could not sync: the server could not be reached or refused. See Sync status for details.</value>
+  </data>
 </root>

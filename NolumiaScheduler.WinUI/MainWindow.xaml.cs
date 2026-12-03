@@ -9,6 +9,7 @@ using NolumiaScheduler.Presentation.Resources.Strings;
 using NolumiaScheduler.Presentation.Services;
 using NolumiaScheduler.WinUI.Helpers;
 using NolumiaScheduler.WinUI.Presentation.Pages;
+using NolumiaScheduler.WinUI.Presentation.Services;
 using System.ComponentModel;
 
 namespace NolumiaScheduler.WinUI;
@@ -49,6 +50,12 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         WeekNavItem.Content         = AppResources.WeekViewLabel;
         WeekdaysNavItem.Content     = AppResources.WeekdaysViewLabel;
         SyncStatusNavItem.Content   = AppResources.SyncStatusTitle;
+        SyncNowNavItem.Content      = AppResources.SyncNowLabel;
+        SyncNowNavItem.Visibility   = App.Services.GetRequiredService<SyncNowService>().IsAvailable
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        SignInInfoBar.Title         = AppResources.SignInExpiredBannerTitle;
+        SignInInfoBar.Message       = AppResources.SignInExpiredBannerMessage;
 
         NavigationService.Instance.Initialize(ContentFrame);
 
@@ -152,8 +159,99 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 case "SyncStatus":
                     OpenSyncStatusWindow();
                     break;
+                case "SyncNow":
+                    _ = SyncNowAsync();
+                    break;
             }
         }
+    }
+
+    private SignInAlertHost? _signInAlert;
+
+    /// <summary>Shows the lost-sign-in banner and keeps it in step with the sign-in (called once by App).</summary>
+    public void StartSignInAlert(SignInAlertHost alert)
+    {
+        _signInAlert = alert;
+        alert.Changed += (_, _) => ApplySignInState();
+        ApplySignInState();
+    }
+
+    private void ApplySignInState()
+    {
+        if (_signInAlert is not { } alert) return;
+        var needed = alert.NeedsSignIn;
+        SignInInfoBar.IsOpen = needed;
+        SignInInfoBarButton.Content = alert.IsSigningIn ? AppResources.SettingsSigningIn : AppResources.SignInExpiredSignInButton;
+        SignInInfoBarButton.IsEnabled = !alert.IsSigningIn;
+        // The title bar and the taskbar button say it too, so it shows even with another app in front.
+        Title = needed
+            ? string.Format(AppResources.FormatCulture, AppResources.MainWindowTitleSignInNeeded, "NolumiaScheduler")
+            : "NolumiaScheduler";
+        if (needed && SyncInfoBar.IsOpen && SyncInfoBar.Severity == InfoBarSeverity.Success)
+            SyncInfoBar.IsOpen = false;
+    }
+
+    private void OnSignInInfoBarClick(object sender, RoutedEventArgs e) => _ = SignInAsync();
+
+    /// <summary>Signs in through the browser (banner, tray, toast) and says so if it fails. Call on the UI thread.</summary>
+    public async Task SignInAsync()
+    {
+        if (_signInAlert is not { } alert) return;
+        var error = await alert.SignInAsync();
+        if (error is not null)
+            ShowSyncResult(InfoBarSeverity.Error, string.Format(AppResources.FormatCulture, AppResources.SettingsServerError, error));
+    }
+
+    private bool _syncing;
+
+    /// <summary>"Sync now" from the menu or the tray. Asks to sign in first when the sign-in was lost. Call on the UI thread.</summary>
+    public async Task SyncNowAsync()
+    {
+        if (_syncing) return;
+        if (_signInAlert?.NeedsSignIn == true)
+        {
+            // Nothing can sync without it; signing in syncs right after.
+            await SignInAsync();
+            return;
+        }
+
+        _syncing = true;
+        SyncNowNavItem.IsEnabled = false;
+        ShowSyncResult(InfoBarSeverity.Informational, AppResources.SyncNowRunning, closable: false);
+        try
+        {
+            var outcome = await App.Services.GetRequiredService<SyncNowService>().SyncAsync("sync now");
+            switch (outcome)
+            {
+                case SyncNowOutcome.Synced:
+                    ShowSyncResult(InfoBarSeverity.Success, string.Format(AppResources.FormatCulture,
+                        AppResources.SyncNowDone, DateTime.Now.ToString("t", AppResources.FormatCulture)));
+                    break;
+                case SyncNowOutcome.Failed when _signInAlert?.NeedsSignIn == true:
+                    // The sign-in ran out during this sync: the banner says what to do.
+                    SyncInfoBar.IsOpen = false;
+                    break;
+                case SyncNowOutcome.Failed:
+                    ShowSyncResult(InfoBarSeverity.Error, AppResources.SyncNowFailed);
+                    break;
+                default:
+                    SyncInfoBar.IsOpen = false;
+                    break;
+            }
+        }
+        finally
+        {
+            _syncing = false;
+            SyncNowNavItem.IsEnabled = true;
+        }
+    }
+
+    private void ShowSyncResult(InfoBarSeverity severity, string message, bool closable = true)
+    {
+        SyncInfoBar.Severity = severity;
+        SyncInfoBar.Message = message;
+        SyncInfoBar.IsClosable = closable;
+        SyncInfoBar.IsOpen = true;
     }
 
     private SyncStatusWindow? _syncStatusWindow;
