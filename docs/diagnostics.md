@@ -178,6 +178,11 @@ Windows Update で再起動された——いずれもプロセスは何も書�
   画面の描画や、長く裏にいた後のメモリの読み戻しを疑います
 - 0.2 秒を超えた処理は、どのスレッドでも `Slow: <名前> took <ms> ms (thread <n>).` と残ります
 - 1 分ごとの `[Health]` の `uiLag` は 30 秒を超える止まり（ハング）用で、こちらとは別です
+- サーバーの読み直しは、変わったとき・3 秒以上かかったときに 1 行残ります（何も変わらない回は Debug）。
+  読み取り・比べ・作り直し・キャッシュ書き込みは裏のスレッド、UI スレッドは「apply」（差し替えと通知）だけです
+  ```
+  INFO    [Performance] Refresh (timer) changed: events 412 (changed 1, removed 0), calendars same, days off same, imported same; reused 411, mapped 1. fetch 640 ms, compare 1 ms, build 2 ms (thread pool), apply 0 ms (caller), cache 35 ms (thread pool).
+  ```
 
 調べ方: ログフォルダの `nolumia-<日付>.log` を `[Performance]` で絞り、固まった時刻の行を見ます。
 

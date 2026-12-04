@@ -26,7 +26,19 @@ public sealed class ServerCalendarEventRepository : ICalendarEventRepository, IC
     public CalendarEvent? FindById(EventId id)
         => _store.FindEvent(id.Value) ?? _store.ImportedEvents.FirstOrDefault(e => e.Id.Value == id.Value);
 
-    public IReadOnlyList<CalendarEvent> FindAll() => [.. _store.Events, .. _store.ImportedEvents];
+    public IReadOnlyList<CalendarEvent> FindAll() => _store.AllEvents;
+
+    /// <summary>
+    /// Read every second by the alarms and on every calendar redraw, so it filters the copy's
+    /// prebuilt list instead of building a new combined list first (task #1148).
+    /// </summary>
+    public IReadOnlyList<CalendarEvent> FindByPeriod(LocalDateValue from, LocalDateValue to)
+    {
+        var found = new List<CalendarEvent>();
+        foreach (var e in _store.AllEvents)
+            if (e.OverlapsPeriod(from, to)) found.Add(e);
+        return found;
+    }
 
     public void Save(CalendarEvent calendarEvent)
     {
