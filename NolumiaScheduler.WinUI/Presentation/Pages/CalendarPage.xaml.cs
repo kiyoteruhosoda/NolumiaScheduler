@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
+using NolumiaScheduler.Infrastructure.Diagnostics;
 using NolumiaScheduler.Presentation.Controls;
 using NolumiaScheduler.WinUI.Presentation.Controls;
 using NolumiaScheduler.Presentation.ViewModels;
@@ -81,8 +82,8 @@ public sealed partial class CalendarPage : Page
         catch (Exception ex)
         {
             // Another dialog may already be open; the log still has the cause.
-            NolumiaScheduler.Infrastructure.Diagnostics.AppLog.Current.Warning(
-                NolumiaScheduler.Infrastructure.Diagnostics.AppLogCategories.Server,
+            AppLog.Current.Warning(
+                AppLogCategories.Server,
                 $"Could not show a failed write ({error.Message}).", ex);
         }
     }
