@@ -6,8 +6,8 @@ namespace NolumiaScheduler.WinUI.Presentation.Services;
 
 /// <summary>
 /// Reads the server copy again at startup and every <see cref="Interval"/> (server ADR-0054 decision 7;
-/// writes refresh their own event). Runs on the UI thread so the store's change notification reaches
-/// the calendar and the alarms on the thread they expect. A failed read only means the copy stays as it is.
+/// writes refresh their own event). Started on the UI thread: the store reads, compares and rebuilds on
+/// the thread pool and comes back to the UI thread only to swap the copy in and raise its change notification. A failed read only means the copy stays as it is.
 /// Each round is noted in <see cref="SyncActivity"/> for the sync status window.
 /// </summary>
 public sealed class ServerRefreshHost(ServerCalendarStore store, SyncActivity activity) : IDisposable
@@ -52,8 +52,9 @@ public sealed class ServerRefreshHost(ServerCalendarStore store, SyncActivity ac
         {
             var failuresBefore = _activity.ServerReadFailures;
             var failingSince = _activity.ServerReadFailingSince;
-            await _store.RefreshAsync(CancellationToken.None);
+            var result = await _store.RefreshAsync(CancellationToken.None);
             _activity.ServerRead(reason, true);
+            LogTimings(reason, result);
             if (failuresBefore > 0)
             {
                 AppLog.Current.Info(AppLogCategories.Server,
@@ -72,6 +73,19 @@ public sealed class ServerRefreshHost(ServerCalendarStore store, SyncActivity ac
             return false;
         }
     }
+
+    // Where a refresh spent its time (task #1148). A quiet round is only worth a debug line; a change
+    // or a slow round is kept.
+    private static void LogTimings(string reason, ServerRefreshResult result)
+    {
+        var message = $"Refresh ({reason}) {result.Describe()}";
+        if (result.Changed || result.Discarded || result.Total >= SlowRefresh)
+            AppLog.Current.Info(AppLogCategories.Performance, message);
+        else
+            AppLog.Current.Debug(AppLogCategories.Performance, message);
+    }
+
+    private static readonly TimeSpan SlowRefresh = TimeSpan.FromSeconds(3);
 
     // Says which call failed and what came back (SyncActivity.Describe), how long the copy has not been
     // refreshed and how many rounds in a row have failed, so one log line explains a stale calendar.
