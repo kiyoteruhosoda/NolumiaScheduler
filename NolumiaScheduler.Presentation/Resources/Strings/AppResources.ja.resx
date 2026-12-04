@@ -824,4 +824,10 @@
   <data name="SyncNowFailed" xml:space="preserve">
     <value>同期できませんでした。サーバーにつながらないか、断られました。詳しくは「連携の状況」を見てください。</value>
   </data>
+  <data name="WriteFailedTitle" xml:space="preserve">
+    <value>変更を保存できませんでした</value>
+  </data>
+  <data name="DialogCloseButton" xml:space="preserve">
+    <value>閉じる</value>
+  </data>
 </root>

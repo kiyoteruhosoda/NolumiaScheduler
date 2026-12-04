@@ -471,6 +471,14 @@ public sealed partial class EventEditPage : Page
 
         switch (args.PropertyName)
         {
+            case nameof(EventEditViewModel.IsBusy):
+                // While the server is asked, lock the form so nothing changes under the running save,
+                // and show that it is working instead of freezing the window (task #1148).
+                MainScrollViewer.IsEnabled = !_vm.IsBusy;
+                FloatingSaveBtn.IsEnabled = !_vm.IsBusy;
+                SavingRing.IsActive = _vm.IsBusy;
+                SavingRing.Visibility = _vm.IsBusy ? Visibility.Visible : Visibility.Collapsed;
+                break;
             case nameof(EventEditViewModel.HasValidationError):
             case nameof(EventEditViewModel.ValidationError):
                 ValidationBorder.Visibility = _vm.HasValidationError ? Visibility.Visible : Visibility.Collapsed;
@@ -1006,11 +1014,11 @@ public sealed partial class EventEditPage : Page
         {
             var scope = await ShowRecurringScopeDialogAsync();
             if (scope == null) return; // user cancelled
-            _vm.Save(scope);
+            await _vm.SaveAsync(scope);
         }
         else
         {
-            _vm.Save();
+            await _vm.SaveAsync();
         }
     }
 
@@ -1025,13 +1033,13 @@ public sealed partial class EventEditPage : Page
             switch (scope)
             {
                 case RecurringEditScope.ThisOccurrence:
-                    _vm.DeleteOccurrence();
+                    await _vm.DeleteOccurrenceAsync();
                     break;
                 case RecurringEditScope.ThisAndFollowing:
-                    _vm.DeleteOccurrenceAndFollowing();
+                    await _vm.DeleteOccurrenceAndFollowingAsync();
                     break;
                 case RecurringEditScope.EntireSeries:
-                    _vm.DeleteEntireEvent();
+                    await _vm.DeleteEntireEventAsync();
                     break;
             }
         }
@@ -1047,7 +1055,7 @@ public sealed partial class EventEditPage : Page
             };
             var result = await dialog.ShowAsync();
             if (result == ContentDialogResult.Primary)
-                _vm.DeleteEntireEvent();
+                await _vm.DeleteEntireEventAsync();
         }
     }
 

@@ -87,8 +87,8 @@ public partial class CalendarViewModel : INotifyPropertyChanged
         SwitchToWeekViewCommand = new RelayCommand(() => SetDisplayMode(CalendarDisplayMode.Week));
         SwitchToWeekdaysViewCommand = new RelayCommand(() => SetDisplayMode(CalendarDisplayMode.Weekdays));
         CloseSelectedDayCommand = new RelayCommand(ClearSelection);
-        UndoCommand = new RelayCommand(Undo, () => CanUndo);
-        RedoCommand = new RelayCommand(Redo, () => CanRedo);
+        UndoCommand = new RelayCommand(() => _ = UndoAsync(), () => CanUndo);
+        RedoCommand = new RelayCommand(() => _ = RedoAsync(), () => CanRedo);
 
         BuildWeekScaffold();
         LoadMonth();
@@ -407,22 +407,52 @@ public partial class CalendarViewModel : INotifyPropertyChanged
             new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
     }
 
-    public void DeleteEntireEvent(string eventId)
+    /// <summary>
+    /// A delete, move or undo that the server refused or could not take. Raised on the UI thread; the
+    /// page tells the user (it used to escape the async click handler and end the app).
+    /// </summary>
+    public event Action<Exception>? WriteFailed;
+
+    public async Task DeleteEntireEventAsync(string eventId)
     {
         if (_eventService.FindById(eventId)?.IsReadOnly == true) return;
-        _eventService.DeleteEvent(eventId);
-        RefreshAfterChange();
+        if (await TryWriteAsync(() => _eventService.DeleteEvent(eventId), reportFailure: true))
+            RefreshAfterChange();
     }
 
-    public void DeleteOccurrence(string eventId, OccurrenceLocalKey key)
+    public async Task DeleteOccurrenceAsync(string eventId, OccurrenceLocalKey key)
     {
-        _eventService.DeleteOccurrence(new SkipOccurrenceCommand(eventId, key));
-        RefreshAfterChange();
+        if (await TryWriteAsync(() => _eventService.DeleteOccurrence(new SkipOccurrenceCommand(eventId, key)), reportFailure: true))
+            RefreshAfterChange();
+    }
+
+    // One write at a time, on the thread pool: the repository contract is synchronous
+    // (docs/decisions/ADR-0011), so a write waits for the server on a pool thread instead of the UI
+    // thread (task #1148). Serialized so two quick drags of one event do not race each other's version.
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
+
+    private async Task<bool> TryWriteAsync(Action write, bool reportFailure)
+    {
+        await _writeGate.WaitAsync();
+        try
+        {
+            await Task.Run(write);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (reportFailure) WriteFailed?.Invoke(ex);
+            return false;
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
     }
 
     // Confirms a week-view drag (move): keeps the event duration and applies the new
     // day + start time directly. Recurring events detach only the dragged occurrence.
-    public void MoveEventOccurrence(
+    public async Task MoveEventOccurrenceAsync(
         string eventId, OccurrenceLocalKey? occurrenceKey,
         DateOnly newDate, int newStartMinute, int durationMinutes,
         DateOnly originalDate, int originalStartMinute, int originalEndMinute)
@@ -435,12 +465,12 @@ public partial class CalendarViewModel : INotifyPropertyChanged
             eventId, occurrenceKey, hadMove,
             originalDate, originalStartMinute, originalEndMinute,
             newDate, startMinute, endMinute);
-        if (ApplyOccurrenceReschedule(eventId, occurrenceKey, newDate, startMinute, endMinute))
+        if (await ApplyOccurrenceRescheduleAsync(eventId, occurrenceKey, newDate, startMinute, endMinute))
             PushUndo(entry);
     }
 
     // Confirms a week-view resize: applies the new start/end time directly on the same day.
-    public void ResizeEventOccurrence(
+    public async Task ResizeEventOccurrenceAsync(
         string eventId, OccurrenceLocalKey? occurrenceKey,
         DateOnly date, int startMinute, int endMinute,
         int originalStartMinute, int originalEndMinute)
@@ -452,7 +482,7 @@ public partial class CalendarViewModel : INotifyPropertyChanged
             eventId, occurrenceKey, hadMove,
             date, originalStartMinute, originalEndMinute,
             date, start, end);
-        if (ApplyOccurrenceReschedule(eventId, occurrenceKey, date, start, end))
+        if (await ApplyOccurrenceRescheduleAsync(eventId, occurrenceKey, date, start, end))
             PushUndo(entry);
     }
 
@@ -463,25 +493,25 @@ public partial class CalendarViewModel : INotifyPropertyChanged
         return ev != null && ev.Moves.Any(m => m.OccurrenceKey.Equals(occurrenceKey));
     }
 
-    public void Undo()
+    public async Task UndoAsync()
     {
         if (!_undoStack.TryPop(out var entry)) return;
         bool success;
         // When the occurrence was not previously moved, undo must remove the move entry entirely
         // to restore it back into the series (not just reposition it at the original date/time).
         if (!entry.HadMoveBeforeDrag && entry.MoveKey != null)
-            success = CancelOccurrenceMove(entry.EventId, entry.MoveKey);
+            success = await CancelOccurrenceMoveAsync(entry.EventId, entry.MoveKey);
         else
-            success = ApplyOccurrenceReschedule(entry.EventId, entry.MoveKey, entry.BeforeDate, entry.BeforeStart, entry.BeforeEnd);
+            success = await ApplyOccurrenceRescheduleAsync(entry.EventId, entry.MoveKey, entry.BeforeDate, entry.BeforeStart, entry.BeforeEnd);
         if (success)
             _redoStack.Push(entry);
         NotifyUndoRedoChanged();
     }
 
-    public void Redo()
+    public async Task RedoAsync()
     {
         if (!_redoStack.TryPop(out var entry)) return;
-        if (ApplyOccurrenceReschedule(entry.EventId, entry.MoveKey, entry.AfterDate, entry.AfterStart, entry.AfterEnd))
+        if (await ApplyOccurrenceRescheduleAsync(entry.EventId, entry.MoveKey, entry.AfterDate, entry.AfterStart, entry.AfterEnd))
             _undoStack.Push(entry);
         NotifyUndoRedoChanged();
     }
@@ -503,22 +533,24 @@ public partial class CalendarViewModel : INotifyPropertyChanged
 
     private const int MinutesPerDay = 24 * 60;
 
-    // Returns true if the reschedule was applied successfully.
-    private bool ApplyOccurrenceReschedule(
+    // Returns true if the reschedule was applied successfully. An invalid reschedule (e.g. dragging an
+    // already-overridden occurrence) or a refused one leaves the event unchanged, so the chip snaps
+    // back to its original position.
+    private async Task<bool> ApplyOccurrenceRescheduleAsync(
         string eventId, OccurrenceLocalKey? occurrenceKey,
         DateOnly date, int startMinute, int endMinute)
     {
         var ev = _eventService.FindById(eventId);
         if (ev == null) return false;
+        if (ev.IsRecurring() && occurrenceKey == null) return false;
 
-        try
+        var applied = await TryWriteAsync(() =>
         {
             if (ev.IsRecurring())
             {
-                if (occurrenceKey == null) return false;
                 _eventService.MoveOccurrence(new MoveOccurrenceCommand(
                     eventId,
-                    occurrenceKey,
+                    occurrenceKey!,
                     LocalDateValue.FromDateOnly(date),
                     ToLocalTime(startMinute),
                     ToLocalTime(endMinute),
@@ -533,31 +565,20 @@ public partial class CalendarViewModel : INotifyPropertyChanged
                     TimeSpan.FromMinutes(startMinute),
                     TimeSpan.FromMinutes(endMinute)));
             }
-            RefreshAfterChange();
-            return true;
-        }
-        catch (Exception)
-        {
-            // Invalid reschedule (e.g. dragging an already-overridden occurrence): leave the
-            // event unchanged so the chip snaps back to its original position.
-            return false;
-        }
+        }, reportFailure: false);
+        if (applied) RefreshAfterChange();
+        return applied;
     }
 
     // Removes the move override for an occurrence, restoring it to its canonical series position.
     // Returns true if the cancellation was applied successfully.
-    private bool CancelOccurrenceMove(string eventId, OccurrenceLocalKey occurrenceKey)
+    private async Task<bool> CancelOccurrenceMoveAsync(string eventId, OccurrenceLocalKey occurrenceKey)
     {
-        try
-        {
-            _eventService.CancelMoveOccurrence(new CancelMoveOccurrenceCommand(eventId, occurrenceKey));
-            RefreshAfterChange();
-            return true;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
+        var applied = await TryWriteAsync(
+            () => _eventService.CancelMoveOccurrence(new CancelMoveOccurrenceCommand(eventId, occurrenceKey)),
+            reportFailure: false);
+        if (applied) RefreshAfterChange();
+        return applied;
     }
 
     private static LocalTimeValue ToLocalTime(int minuteOfDay)

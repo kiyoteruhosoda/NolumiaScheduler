@@ -82,6 +82,13 @@ public partial class EventEditViewModel : INotifyPropertyChanged
     private int _savedAdjustmentBusinessDays = 1;
 
     private string _validationError = "";
+    private bool _isBusy;
+
+    // The thread that created this view model (the UI thread in the app). Saves and deletes run on the
+    // thread pool so a slow server does not freeze the window (task #1148); anything they raise is
+    // posted back here, because bindings and the page's handlers must run on the UI thread.
+    private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
+    private readonly int _uiThreadId = Environment.CurrentManagedThreadId;
     private string? _editingEventId;
     private bool _wasRecurringAtLoad;
     // True when the loaded occurrence was individually moved out of the series.
@@ -1080,7 +1087,7 @@ public partial class EventEditViewModel : INotifyPropertyChanged
     private void CompleteSaveIfValid()
     {
         if (string.IsNullOrEmpty(ValidationError))
-            SaveCompleted?.Invoke();
+            OnUi(() => SaveCompleted?.Invoke());
     }
 
 
@@ -1462,14 +1469,14 @@ public partial class EventEditViewModel : INotifyPropertyChanged
         if (IsExternal) return;
         if (_editingEventId == null) return;
         _eventService.DeleteEvent(_editingEventId);
-        DeleteCompleted?.Invoke();
+        OnUi(() => DeleteCompleted?.Invoke());
     }
 
     public void DeleteOccurrence()
     {
         if (_editingEventId == null || EditingOccurrenceKey == null) return;
         _eventService.DeleteOccurrence(new SkipOccurrenceCommand(_editingEventId, EditingOccurrenceKey));
-        DeleteCompleted?.Invoke();
+        OnUi(() => DeleteCompleted?.Invoke());
     }
 
     public void DeleteOccurrenceAndFollowing()
@@ -1477,11 +1484,60 @@ public partial class EventEditViewModel : INotifyPropertyChanged
         if (_editingEventId == null || EditingOccurrenceKey == null) return;
         _eventService.DeleteFollowingOccurrences(
             new DeleteFollowingOccurrencesCommand(_editingEventId, EditingOccurrenceKey));
-        DeleteCompleted?.Invoke();
+        OnUi(() => DeleteCompleted?.Invoke());
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private void OnPropertyChanged([CallerMemberName] string? name = null)
-        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        => OnUi(() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name)));
+
+    /// <summary>Runs <paramref name="action"/> now on the UI thread, or posts it there from another thread.</summary>
+    private void OnUi(Action action)
+    {
+        if (_ui is null || Environment.CurrentManagedThreadId == _uiThreadId) action();
+        else _ui.Post(_ => action(), null);
+    }
+
+    // ── Writing without freezing the window ───────────────────────────
+
+    /// <summary>True while a save or delete waits for the server; the page locks its input meanwhile.</summary>
+    public bool IsBusy
+    {
+        get => _isBusy;
+        private set { _isBusy = value; OnPropertyChanged(); }
+    }
+
+    /// <summary><see cref="Save"/> on the thread pool, so the window stays responsive while the server answers.</summary>
+    public Task SaveAsync(RecurringEditScope? scope = null) => RunWriteAsync(() => Save(scope));
+
+    /// <summary><see cref="DeleteEntireEvent"/> on the thread pool.</summary>
+    public Task DeleteEntireEventAsync() => RunWriteAsync(DeleteEntireEvent);
+
+    /// <summary><see cref="DeleteOccurrence"/> on the thread pool.</summary>
+    public Task DeleteOccurrenceAsync() => RunWriteAsync(DeleteOccurrence);
+
+    /// <summary><see cref="DeleteOccurrenceAndFollowing"/> on the thread pool.</summary>
+    public Task DeleteOccurrenceAndFollowingAsync() => RunWriteAsync(DeleteOccurrenceAndFollowing);
+
+    // The repository contract stays synchronous (docs/decisions/ADR-0011): the write blocks a
+    // thread-pool thread instead of the UI thread. A failure (server unreachable, refused, conflict)
+    // is shown like a validation error instead of escaping into an async void handler.
+    private async Task RunWriteAsync(Action write)
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            await Task.Run(write);
+        }
+        catch (Exception ex)
+        {
+            ValidationError = ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
 }

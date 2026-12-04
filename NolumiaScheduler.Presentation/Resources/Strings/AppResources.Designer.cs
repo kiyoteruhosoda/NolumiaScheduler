@@ -244,6 +244,8 @@ public static class AppResources
     public static string SettingsMigrating => Get(nameof(SettingsMigrating));
     public static string SettingsMigrateDone => Get(nameof(SettingsMigrateDone));
     public static string SettingsServerError => Get(nameof(SettingsServerError));
+    public static string WriteFailedTitle => Get(nameof(WriteFailedTitle));
+    public static string DialogCloseButton => Get(nameof(DialogCloseButton));
 
 
     // Test alarm fixture

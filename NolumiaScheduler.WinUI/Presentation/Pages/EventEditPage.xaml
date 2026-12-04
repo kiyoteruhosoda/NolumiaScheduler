@@ -367,5 +367,10 @@
                 Click="OnSaveClicked"/>
     </Border>
 
+    <!-- Shown while a save or delete waits for the server; the form is locked meanwhile. -->
+    <ProgressRing x:Name="SavingRing" IsActive="False" Visibility="Collapsed"
+                  Width="48" Height="48"
+                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+
     </Grid>
 </Page>

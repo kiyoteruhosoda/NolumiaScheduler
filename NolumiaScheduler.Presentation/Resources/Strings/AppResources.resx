@@ -823,4 +823,10 @@ Log file: {3}</value>
   <data name="SyncNowFailed" xml:space="preserve">
     <value>Could not sync: the server could not be reached or refused. See Sync status for details.</value>
   </data>
+  <data name="WriteFailedTitle" xml:space="preserve">
+    <value>Could not save the change</value>
+  </data>
+  <data name="DialogCloseButton" xml:space="preserve">
+    <value>Close</value>
+  </data>
 </root>

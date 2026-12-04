@@ -53,13 +53,38 @@ public sealed partial class CalendarPage : Page
         else
             _vm.SwitchToWeekViewCommand.Execute(null);
         BindViewModel();
+        _vm.WriteFailed += OnWriteFailed;
         _clockTimer.Start();
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         _clockTimer.Stop();
+        if (_vm is not null) _vm.WriteFailed -= OnWriteFailed;
         base.OnNavigatedFrom(e);
+    }
+
+    // A delete the server refused or could not take (offline, signed out, changed elsewhere).
+    private async void OnWriteFailed(Exception error)
+    {
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                Title           = AppResources.WriteFailedTitle,
+                Content         = error.Message,
+                CloseButtonText = AppResources.DialogCloseButton,
+                XamlRoot        = XamlRoot,
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            // Another dialog may already be open; the log still has the cause.
+            NolumiaScheduler.Infrastructure.Diagnostics.AppLog.Current.Warning(
+                NolumiaScheduler.Infrastructure.Diagnostics.AppLogCategories.Server,
+                $"Could not show a failed write ({error.Message}).", ex);
+        }
     }
 
     private void OnClockTick(object? sender, object e) => _vm?.RefreshCurrentTime();
@@ -160,7 +185,7 @@ public sealed partial class CalendarPage : Page
             Key = Windows.System.VirtualKey.Z,
             Modifiers = Windows.System.VirtualKeyModifiers.Control
         };
-        undoAccelerator.Invoked += (_, _) => _vm?.Undo();
+        undoAccelerator.Invoked += (_, _) => _ = _vm?.UndoAsync();
         KeyboardAccelerators.Add(undoAccelerator);
 
         var redoAccelerator = new KeyboardAccelerator
@@ -168,7 +193,7 @@ public sealed partial class CalendarPage : Page
             Key = Windows.System.VirtualKey.Y,
             Modifiers = Windows.System.VirtualKeyModifiers.Control
         };
-        redoAccelerator.Invoked += (_, _) => _vm?.Redo();
+        redoAccelerator.Invoked += (_, _) => _ = _vm?.RedoAsync();
         KeyboardAccelerators.Add(redoAccelerator);
     }
 
@@ -296,10 +321,10 @@ public sealed partial class CalendarPage : Page
                 XamlRoot            = XamlRoot
             };
             var result = await dialog.ShowAsync();
-            if (result == ContentDialogResult.Primary)
-                _vm?.DeleteOccurrence(eventId, item.OccurrenceKey);
-            else if (result == ContentDialogResult.Secondary)
-                _vm?.DeleteEntireEvent(eventId);
+            if (result == ContentDialogResult.Primary && _vm is not null)
+                await _vm.DeleteOccurrenceAsync(eventId, item.OccurrenceKey);
+            else if (result == ContentDialogResult.Secondary && _vm is not null)
+                await _vm.DeleteEntireEventAsync(eventId);
         }
         else
         {
@@ -312,8 +337,8 @@ public sealed partial class CalendarPage : Page
                 XamlRoot          = XamlRoot
             };
             var result = await dialog.ShowAsync();
-            if (result == ContentDialogResult.Primary)
-                _vm?.DeleteEntireEvent(eventId);
+            if (result == ContentDialogResult.Primary && _vm is not null)
+                await _vm.DeleteEntireEventAsync(eventId);
         }
     }
 
@@ -378,17 +403,17 @@ public sealed partial class CalendarPage : Page
     }
 
     private void OnWeekEventDragCompleted(object sender, WeekEventDragCompletedEventArgs e)
-        => _vm?.MoveEventOccurrence(
+        => _ = _vm?.MoveEventOccurrenceAsync(
             e.EventId, e.OccurrenceKey,
             DateOnly.FromDateTime(e.TargetDateTime), e.TargetStartMinute, e.DurationMinutes,
             DateOnly.FromDateTime(e.OriginalDate), e.OriginalStartMinute, e.OriginalEndMinute);
 
     private void OnWeekEventResizeCompleted(object sender, WeekEventResizeCompletedEventArgs e)
-        => _vm?.ResizeEventOccurrence(
+        => _ = _vm?.ResizeEventOccurrenceAsync(
             e.EventId, e.OccurrenceKey,
             DateOnly.FromDateTime(e.Date), e.StartMinute, e.EndMinute,
             e.OriginalStartMinute, e.OriginalEndMinute);
 
-    private void OnUndoClicked(object sender, RoutedEventArgs e) => _vm?.Undo();
-    private void OnRedoClicked(object sender, RoutedEventArgs e) => _vm?.Redo();
+    private void OnUndoClicked(object sender, RoutedEventArgs e) => _ = _vm?.UndoAsync();
+    private void OnRedoClicked(object sender, RoutedEventArgs e) => _ = _vm?.RedoAsync();
 }
