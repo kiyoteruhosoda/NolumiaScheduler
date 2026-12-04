@@ -674,6 +674,7 @@ public partial class CalendarViewModel : INotifyPropertyChanged
 
     private void LoadWeek()
     {
+        using var timing = ViewTiming.Start("view.load-week");
         WeekHeaderDays.Clear();
         WeekDayColumns.Clear();
         WeekAllDayEventBlocks.Clear();
@@ -873,6 +874,7 @@ public partial class CalendarViewModel : INotifyPropertyChanged
 
     private void LoadMonth()
     {
+        using var timing = ViewTiming.Start("view.load-month");
         MonthYearTitle = _month.ToString(AppResources.MonthYearFormat, AppResources.FormatCulture);
 
         var today = LocalDateValue.FromDateOnly(DateOnly.FromDateTime(Today));

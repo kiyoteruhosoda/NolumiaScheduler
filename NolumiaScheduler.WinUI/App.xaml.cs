@@ -35,6 +35,7 @@ public partial class App : Microsoft.UI.Xaml.Application
     private AppNotificationManager? _notificationManager;
     private SystemStateWatcher? _systemStateWatcher;
     private AppHealthMonitor? _healthMonitor;
+    private UiStallWatcher? _uiStallWatcher;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int MessageBox(IntPtr hWnd, string text, string caption, uint type);
@@ -48,6 +49,9 @@ public partial class App : Microsoft.UI.Xaml.Application
         // models never touch Application.Current (which does not exist in unit tests).
         NolumiaScheduler.Presentation.Helpers.ThemeHelper.UseSystemThemeSource(
             () => Current.RequestedTheme == ApplicationTheme.Dark);
+
+        // Calendar redraws show up in the UI stall log by name (task #1148).
+        ViewTiming.Install(name => OperationTrace.Current.Begin(name));
 
         try
         {
@@ -150,6 +154,7 @@ public partial class App : Microsoft.UI.Xaml.Application
             // The dispatcher queue is captured here, on the UI thread, so the monitor can ping
             // it from its background timer to tell a hung UI apart from a dead process.
             _healthMonitor = new AppHealthMonitor(AppLog.Current, session, DispatcherQueue.GetForCurrentThread());
+            _uiStallWatcher = new UiStallWatcher(AppLog.Current, OperationTrace.Current, DispatcherQueue.GetForCurrentThread());
         }
         catch (Exception ex)
         {
@@ -402,6 +407,8 @@ public partial class App : Microsoft.UI.Xaml.Application
 
         _healthMonitor?.Dispose();
         _healthMonitor = null;
+        _uiStallWatcher?.Dispose();
+        _uiStallWatcher = null;
         if (_systemStateWatcher is not null)
         {
             _systemStateWatcher.StateChanged -= OnSystemStateChanged;

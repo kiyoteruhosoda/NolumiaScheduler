@@ -75,7 +75,8 @@ public class AlarmService(
         var dq = _dispatcherQueue ?? DispatcherQueue.GetForCurrentThread();
         dq.TryEnqueue(() =>
         {
-            ScheduleChanged?.Invoke();
+            using (OperationTrace.Current.Begin("alarm.schedule-changed handlers"))
+                ScheduleChanged?.Invoke();
             RunCheck();
         });
     }
@@ -99,8 +100,11 @@ public class AlarmService(
         // Awaiting in the loop stranded the rest of the batch behind the first window, and "stay"
         // keeps that window open indefinitely while no longer holding the slot, so those alarms
         // would never be shown by any later poll either. One alarm leaves the queue per poll.
-        foreach (var due in _alarms.CollectDueAlarms())
-            _pendingAlarms.Enqueue(due);
+        using (OperationTrace.Current.Begin("alarm.collect-due"))
+        {
+            foreach (var due in _alarms.CollectDueAlarms())
+                _pendingAlarms.Enqueue(due);
+        }
 
         if (_pendingAlarms.Count == 0) return;
 
