@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using NolumiaScheduler.Infrastructure.Diagnostics;
 using NolumiaScheduler.Domain.Aggregates;
 using NolumiaScheduler.Domain.Exceptions;
 using NolumiaScheduler.Domain.ValueObjects;
@@ -95,7 +96,10 @@ public sealed class ServerCalendarStore
     public async Task RefreshAsync(CancellationToken ct)
     {
         var snapshot = await FetchAsync(ct).ConfigureAwait(true);
-        if (Comparable(snapshot) == Comparable(_state.Snapshot))
+        bool same;
+        using (OperationTrace.Current.Begin("server.refresh.compare"))
+            same = Comparable(snapshot) == Comparable(_state.Snapshot);
+        if (same)
         {
             Replace(snapshot, raise: false);
             return;
@@ -131,12 +135,14 @@ public sealed class ServerCalendarStore
         var originalId = desired.Id.Value;
         var server = FindDto(originalId);
         var calendarId = NewEventCalendarId;
-        var (latest, error) = Task.Run(() => PushAsync(server, desired, calendarId, CancellationToken.None))
-            .GetAwaiter().GetResult();
+        (EventDto? latest, ServerException? error) result;
+        using (OperationTrace.Current.Begin("server.save (waits for the server)"))
+            result = Task.Run(() => PushAsync(server, desired, calendarId, CancellationToken.None)).GetAwaiter().GetResult();
+        var (latest, error) = result;
 
         // Whatever the server holds now — even after a failure half-way — is what the copy shows.
         if (latest is not null) Put(latest, originalId);
-        else Changed?.Invoke();
+        else RaiseChanged();
 
         if (error is null) return;
         if (error.IsConflict)
@@ -152,26 +158,28 @@ public sealed class ServerCalendarStore
     public void Delete(string eventId)
     {
         if (FindDto(eventId) is not { } dto) return;
-        var error = Task.Run<ServerException?>(async () =>
-        {
-            try
+        ServerException? error;
+        using (OperationTrace.Current.Begin("server.delete (waits for the server)"))
+            error = Task.Run<ServerException?>(async () =>
             {
-                await _api.DeleteEventAsync(dto.Id, CancellationToken.None).ConfigureAwait(false);
-                return null;
-            }
-            catch (ServerException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-            {
-                return null; // already gone on the server
-            }
-            catch (ServerException ex)
-            {
-                return ex;
-            }
-        }).GetAwaiter().GetResult();
+                try
+                {
+                    await _api.DeleteEventAsync(dto.Id, CancellationToken.None).ConfigureAwait(false);
+                    return null;
+                }
+                catch (ServerException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    return null; // already gone on the server
+                }
+                catch (ServerException ex)
+                {
+                    return ex;
+                }
+            }).GetAwaiter().GetResult();
 
         if (error is not null)
         {
-            Changed?.Invoke();
+            RaiseChanged();
             throw error;
         }
 
@@ -181,7 +189,7 @@ public sealed class ServerCalendarStore
             ReplaceLocked(_state.Snapshot with { Events = events });
         }
         SaveCache();
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     private async Task<(EventDto? Latest, ServerException? Error)> PushAsync(
@@ -230,7 +238,9 @@ public sealed class ServerCalendarStore
     {
         try
         {
-            var snapshot = Task.Run(() => FetchAsync(CancellationToken.None)).GetAwaiter().GetResult();
+            ServerSnapshot snapshot;
+            using (OperationTrace.Current.Begin("server.refresh after conflict (waits for the server)"))
+                snapshot = Task.Run(() => FetchAsync(CancellationToken.None)).GetAwaiter().GetResult();
             Replace(snapshot, raise: true);
         }
         catch (ServerException)
@@ -247,7 +257,7 @@ public sealed class ServerCalendarStore
             var list = _state.Imported.Select(e => e.Id.Value == imported.Id.Value ? imported : e).ToList();
             _state = _state with { Imported = list };
         }
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     private void Put(EventDto saved, string savedAs)
@@ -260,7 +270,7 @@ public sealed class ServerCalendarStore
             ReplaceLocked(_state.Snapshot with { Events = events });
         }
         SaveCache();
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     // ── State ────────────────────────────────────────────────────────────
@@ -277,13 +287,20 @@ public sealed class ServerCalendarStore
     {
         lock (_gate) ReplaceLocked(snapshot);
         SaveCache();
-        if (raise) Changed?.Invoke();
+        if (raise) RaiseChanged();
     }
 
     private void ReplaceLocked(ServerSnapshot snapshot) => _state = Build(snapshot);
 
+    private void RaiseChanged()
+    {
+        using var _ = OperationTrace.Current.Begin("server.changed handlers");
+        Changed?.Invoke();
+    }
+
     private State Build(ServerSnapshot snapshot)
     {
+        using var timing = OperationTrace.Current.Begin("server.build");
         var dtos = new Dictionary<string, EventDto>();
         var events = new List<CalendarEvent>();
         var skipped = new List<string>();
@@ -338,6 +355,7 @@ public sealed class ServerCalendarStore
 
     private void SaveCache()
     {
+        using var timing = OperationTrace.Current.Begin("server.cache-write");
         try
         {
             var directory = Path.GetDirectoryName(Path.GetFullPath(_cacheFile));

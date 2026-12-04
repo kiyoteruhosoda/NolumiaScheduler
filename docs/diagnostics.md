@@ -163,6 +163,26 @@ Windows Update で再起動された——いずれもプロセスは何も書�
 
 ---
 
+## 5-2. 「固まる」ときの調べ方（task #1148）
+
+画面が数秒止まる（裏から前に出したときなど）を、後から確かめるための記録です。
+
+- 裏の時計が 0.1 秒ごとに UI スレッドへ小さな仕事を投げ、戻るまで **0.5 秒以上**かかったら
+  `[Performance]` に 1 行残します。2 秒以上は Warning（Windows イベントログにも出る）。
+  ```
+  INFO    [Performance] UI thread was blocked for 1830 ms (21:03:11.482 - 21:03:13.312). On the UI thread meanwhile: server.build 1210 ms, server.cache-write 540 ms.
+  ```
+- 「meanwhile」の後ろが、止まっていた間に UI スレッドで動いていた重い処理です
+  （`server.*` 同期・`view.*` 予定表の描き直し・`alarm.*` アラーム確認）。
+  `No traced work ran on the UI thread meanwhile.` なら、アプリの重い処理ではなく
+  画面の描画や、長く裏にいた後のメモリの読み戻しを疑います
+- 0.2 秒を超えた処理は、どのスレッドでも `Slow: <名前> took <ms> ms (thread <n>).` と残ります
+- 1 分ごとの `[Health]` の `uiLag` は 30 秒を超える止まり（ハング）用で、こちらとは別です
+
+調べ方: ログフォルダの `nolumia-<日付>.log` を `[Performance]` で絞り、固まった時刻の行を見ます。
+
+---
+
 ## 6. 実装の場所
 
 | 役割 | 場所 |
@@ -173,6 +193,7 @@ Windows Update で再起動された——いずれもプロセスは何も書�
 | 電源・セッション監視 | `WinUI/Diagnostics/SystemStateWatcher.cs` |
 | リソース・UI 応答監視 | `WinUI/Diagnostics/AppHealthMonitor.cs` |
 | UI 応答ラグの計測 | `Infrastructure/Diagnostics/UiResponsivenessProbe.cs` |
+| 短い止まりの検出・重い処理の計時 | `Infrastructure/Diagnostics/UiStallDetector.cs`・`OperationTrace.cs`、`WinUI/Diagnostics/UiStallWatcher.cs` |
 | Windows イベントログ出力 | `WinUI/Diagnostics/WindowsEventLogAppLog.cs` |
 | 起動時の組み立て | `WinUI/Diagnostics/AppDiagnostics.cs`、`WinUI/Program.cs` |
 

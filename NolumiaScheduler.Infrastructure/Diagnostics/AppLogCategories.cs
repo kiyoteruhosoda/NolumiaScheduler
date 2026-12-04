@@ -36,4 +36,7 @@ public static class AppLogCategories
 
     /// <summary>Reading the Scheduler server copy: failures with the request and answer, and the recovery.</summary>
     public const string Server = "Server";
+
+    /// <summary>UI-thread stalls and the timing of heavy work (server refresh, rebuilds, redraws).</summary>
+    public const string Performance = "Performance";
 }
